@@ -1,0 +1,637 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Security Primitives ----------
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'nandishragati1@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOptNumber(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptStringList(data, key, maxSize) {
+      return !(key in data)
+        || (data[key] is list
+          && data[key].size() <= maxSize
+          && (data[key].size() == 0 || data[key][0] is string));
+    }
+
+    function isValidGpsMap(m) {
+      return m is map
+        && m.keys().hasAll(['lat', 'lng', 'capturedAt'])
+        && m.keys().hasOnly(['lat', 'lng', 'accuracyMeters', 'capturedAt'])
+        && m.lat is number && m.lat >= -90 && m.lat <= 90
+        && m.lng is number && m.lng >= -180 && m.lng <= 180
+        && isOptNumber(m, 'accuracyMeters', 0, 50000)
+        && m.capturedAt is string && m.capturedAt.size() <= 64;
+    }
+
+    function isValidAiCheckMap(m) {
+      return m is map
+        && m.keys().hasAll([
+          'approved',
+          'isFood',
+          'matchesCategory',
+          'looksFreshAndSafe',
+          'notScreenshotOrStock',
+          'confidence',
+          'summary',
+          'issues',
+          'checkedAt'
+        ])
+        && m.keys().hasOnly([
+          'approved',
+          'isFood',
+          'matchesCategory',
+          'looksFreshAndSafe',
+          'notScreenshotOrStock',
+          'confidence',
+          'summary',
+          'issues',
+          'checkedAt'
+        ])
+        && m.approved is bool
+        && m.isFood is bool
+        && m.matchesCategory is bool
+        && m.looksFreshAndSafe is bool
+        && m.notScreenshotOrStock is bool
+        && m.confidence is number && m.confidence >= 0 && m.confidence <= 1
+        && m.summary is string && m.summary.size() <= 300
+        && m.issues is list && m.issues.size() <= 5
+        && (m.issues.size() == 0 || m.issues[0] is string)
+        && m.checkedAt is string && m.checkedAt.size() <= 64;
+    }
+
+    function isValidHandoffMap(m) {
+      return m is map
+        && m.keys().hasAll(['actualWeightKg', 'conditionRating', 'weightMatched', 'confirmedBy', 'confirmedAt'])
+        && m.keys().hasOnly(['actualWeightKg', 'conditionRating', 'weightMatched', 'confirmedBy', 'confirmedAt'])
+        && m.actualWeightKg is number && m.actualWeightKg > 0 && m.actualWeightKg <= 1000
+        && m.conditionRating is number && m.conditionRating >= 1 && m.conditionRating <= 5
+        && m.weightMatched is bool
+        && m.confirmedBy is string && m.confirmedBy.size() <= 120
+        && m.confirmedAt is string && m.confirmedAt.size() <= 64;
+    }
+
+    function isValidChecklistMap(m) {
+      return m is map
+        && m.keys().hasAll(['tempVerified', 'sealsInspected', 'weightConfirmed', 'receiptSigned'])
+        && m.keys().hasOnly(['tempVerified', 'sealsInspected', 'weightConfirmed', 'receiptSigned'])
+        && m.tempVerified is bool
+        && m.sealsInspected is bool
+        && m.weightConfirmed is bool
+        && m.receiptSigned is bool;
+    }
+
+    // ---------- Entity Validation Blueprints (Pillar 2) ----------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'role', 'organization', 'contactName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'role',
+          'organization',
+          'contactName',
+          'email',
+          'businessType',
+          'registrationId',
+          'hasColdChain',
+          'dailyMealsServed',
+          'neighborhood',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.role in ['donor', 'ngo']
+        && data.organization is string && data.organization.size() >= 2 && data.organization.size() <= 120
+        && data.contactName is string && data.contactName.size() >= 1 && data.contactName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && isOptString(data, 'businessType', 80)
+        && isOptString(data, 'registrationId', 80)
+        && isOptBool(data, 'hasColdChain')
+        && isOptNumber(data, 'dailyMealsServed', 0, 100000)
+        && isOptString(data, 'neighborhood', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDonorTrust(data) {
+      return data.keys().hasAll([
+          'donorUid',
+          'donorName',
+          'verified',
+          'completedPickups',
+          'ratingSum',
+          'ratingCount',
+          'reportCount',
+          'suspended',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'donorUid',
+          'donorName',
+          'verified',
+          'completedPickups',
+          'ratingSum',
+          'ratingCount',
+          'reportCount',
+          'suspended',
+          'updatedAt'
+        ])
+        && isValidId(data.donorUid)
+        && data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 120
+        && data.verified is bool
+        && data.completedPickups is number && data.completedPickups >= 0 && data.completedPickups <= 1000000
+        && data.ratingSum is number && data.ratingSum >= 0 && data.ratingSum <= 5000000
+        && data.ratingCount is number && data.ratingCount >= 0 && data.ratingCount <= 1000000
+        && data.reportCount is number && data.reportCount >= 0 && data.reportCount <= 100000
+        && data.suspended is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSurplusListing(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'title',
+          'donorName',
+          'donorKey',
+          'weightKg',
+          'portions',
+          'crates',
+          'category',
+          'storageKind',
+          'pickupWindow',
+          'expiresAt',
+          'photoCapturedLive',
+          'photoCapturedAt',
+          'moderationStatus',
+          'reportCount',
+          'address',
+          'allergens',
+          'reserved',
+          'completed',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'title',
+          'donorName',
+          'donorKey',
+          'distanceKm',
+          'weightKg',
+          'portions',
+          'crates',
+          'category',
+          'storageKind',
+          'storageLabel',
+          'pickupWindow',
+          'expiresAt',
+          'preparedLabel',
+          'bestBeforeLabel',
+          'imageUrl',
+          'imageAlt',
+          'hasPhotoDoc',
+          'photoCapturedLive',
+          'photoCapturedAt',
+          'photoHash',
+          'photoDHash',
+          'gpsCoords',
+          'aiCheck',
+          'moderationStatus',
+          'reportCount',
+          'address',
+          'loadingBayNotes',
+          'allergens',
+          'description',
+          'reserved',
+          'reservedByUid',
+          'reservedByName',
+          'reservedAt',
+          'completed',
+          'completedAt',
+          'passCode',
+          'handoffConfirmation',
+          'checklist',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 120
+        && data.donorKey is string && data.donorKey.size() >= 1 && data.donorKey.size() <= 120
+        && isOptNumber(data, 'distanceKm', 0, 500)
+        && data.weightKg is number && data.weightKg > 0 && data.weightKg <= 1000
+        && data.portions is number && data.portions >= 1 && data.portions <= 20000
+        && data.crates is number && data.crates >= 1 && data.crates <= 1000
+        && data.category in ['bakery', 'produce', 'prepared']
+        && data.storageKind in ['ambient', 'chilled', 'urgent']
+        && isOptString(data, 'storageLabel', 120)
+        && data.pickupWindow is string && data.pickupWindow.size() >= 2 && data.pickupWindow.size() <= 120
+        && data.expiresAt is string && data.expiresAt.size() >= 10 && data.expiresAt.size() <= 64
+        && isOptString(data, 'preparedLabel', 80)
+        && isOptString(data, 'bestBeforeLabel', 80)
+        && isOptString(data, 'imageUrl', 300)
+        && isOptString(data, 'imageAlt', 200)
+        && isOptBool(data, 'hasPhotoDoc')
+        && data.photoCapturedLive is bool
+        && data.photoCapturedAt is string && data.photoCapturedAt.size() <= 64
+        && isOptString(data, 'photoHash', 128)
+        && isOptString(data, 'photoDHash', 64)
+        && (!('gpsCoords' in data) || isValidGpsMap(data.gpsCoords))
+        && (!('aiCheck' in data) || isValidAiCheckMap(data.aiCheck))
+        && data.moderationStatus in ['approved', 'pending', 'flagged', 'rejected']
+        && data.reportCount is number && data.reportCount >= 0 && data.reportCount <= 10000
+        && data.address is string && data.address.size() >= 2 && data.address.size() <= 240
+        && isOptString(data, 'loadingBayNotes', 400)
+        && isOptStringList(data, 'allergens', 10)
+        && data.allergens is list
+        && isOptString(data, 'description', 600)
+        && data.reserved is bool
+        && isOptString(data, 'reservedByUid', 128)
+        && isOptString(data, 'reservedByName', 120)
+        && isOptString(data, 'reservedAt', 64)
+        && data.completed is bool
+        && isOptString(data, 'completedAt', 64)
+        && isOptString(data, 'passCode', 24)
+        && (!('handoffConfirmation' in data) || isValidHandoffMap(data.handoffConfirmation))
+        && (!('checklist' in data) || isValidChecklistMap(data.checklist))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHandoffSecret(data) {
+      return data.keys().hasAll(['listingId', 'ownerUid', 'contactName', 'contactPhone', 'handoffPin', 'updatedAt'])
+        && data.keys().hasOnly(['listingId', 'ownerUid', 'contactName', 'contactPhone', 'handoffPin', 'updatedAt'])
+        && isValidId(data.listingId)
+        && isValidId(data.ownerUid)
+        && data.contactName is string && data.contactName.size() <= 100
+        && data.contactPhone is string && data.contactPhone.size() <= 40
+        && data.handoffPin is string && data.handoffPin.matches('^[0-9]{4,8}$')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidListingPhoto(data) {
+      return data.keys().hasAll(['listingId', 'ownerUid', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['listingId', 'ownerUid', 'dataUrl', 'createdAt'])
+        && isValidId(data.listingId)
+        && isValidId(data.ownerUid)
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 32
+        && data.dataUrl.size() <= 350000
+        && data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidListingReport(data) {
+      return data.keys().hasAll(['listingId', 'reporterUid', 'reportedBy', 'reason', 'note', 'createdAt'])
+        && data.keys().hasOnly(['listingId', 'reporterUid', 'reportedBy', 'reason', 'note', 'createdAt'])
+        && isValidId(data.listingId)
+        && isValidId(data.reporterUid)
+        && data.reportedBy is string && data.reportedBy.size() <= 120
+        && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 120
+        && data.note is string && data.note.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- Admin Registry (Client Write Denied) ----------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // ---------- Private User Profiles (PII Isolated) ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'role',
+          'organization',
+          'contactName',
+          'businessType',
+          'registrationId',
+          'hasColdChain',
+          'dailyMealsServed',
+          'neighborhood',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- Donor Trust Scorecards (Public Non-PII Get, Scoped List, Guarded Write) ----------
+    match /donorTrust/{donorUid} {
+      allow get: if isValidId(donorUid);
+      allow list: if resource.data.verified == true
+        || isAdmin()
+        || (isVerifiedUser() && resource.data.donorUid == request.auth.uid);
+      allow create: if isOwner(donorUid)
+        && isValidId(donorUid)
+        && isValidDonorTrust(incoming())
+        && incoming().donorUid == request.auth.uid
+        && incoming().verified == false
+        && incoming().completedPickups == 0
+        && incoming().ratingSum == 0
+        && incoming().ratingCount == 0
+        && incoming().reportCount == 0
+        && incoming().suspended == false
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(donorUid)
+        && isValidDonorTrust(incoming())
+        && incoming().donorUid == existing().donorUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            // Owner can only refresh their display name
+            isOwner(donorUid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['donorName', 'updatedAt'])
+          )
+          || (
+            // Verified community pickup completion increments pickups & ratings
+            request.auth.uid != donorUid
+            && incoming().verified == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['completedPickups', 'ratingSum', 'ratingCount', 'verified', 'updatedAt'])
+            && incoming().completedPickups == existing().completedPickups + 1
+            && incoming().ratingCount == existing().ratingCount + 1
+            && incoming().ratingSum >= existing().ratingSum + 1
+            && incoming().ratingSum <= existing().ratingSum + 5
+          )
+          || (
+            // Report submission increments reportCount by exactly 1
+            request.auth.uid != donorUid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reportCount', 'updatedAt'])
+            && incoming().reportCount == existing().reportCount + 1
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // ---------- Surplus Listings (Compact Metadata) ----------
+    match /listings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        existing().moderationStatus == 'approved'
+        || isAdmin()
+        || (isVerifiedUser() && (existing().ownerUid == request.auth.uid || existing().reservedByUid == request.auth.uid))
+      );
+      allow list: if resource.data.moderationStatus == 'approved'
+        || isAdmin()
+        || (isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || resource.data.reservedByUid == request.auth.uid));
+
+      allow create: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidSurplusListing(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().reserved == false
+        && incoming().completed == false
+        && incoming().reportCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().moderationStatus == 'pending'
+          || (
+            incoming().moderationStatus == 'approved'
+            && exists(/databases/$(database)/documents/donorTrust/$(request.auth.uid))
+            && get(/databases/$(database)/documents/donorTrust/$(request.auth.uid)).data.verified == true
+            && get(/databases/$(database)/documents/donorTrust/$(request.auth.uid)).data.suspended == false
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidSurplusListing(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            // Terminal State Lock: non-admins cannot alter completed or rejected posts
+            existing().completed == false
+            && existing().moderationStatus != 'rejected'
+            && (
+              // Action 1: Reserve an approved, unreserved listing
+              (
+                existing().moderationStatus == 'approved'
+                && existing().reserved == false
+                && incoming().reserved == true
+                && incoming().reservedByUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'reserved',
+                  'reservedByUid',
+                  'reservedByName',
+                  'reservedAt',
+                  'passCode',
+                  'checklist',
+                  'updatedAt'
+                ])
+              )
+              // Action 2: Release reservation (reserving NGO or listing owner)
+              || (
+                existing().reserved == true
+                && (existing().reservedByUid == request.auth.uid || existing().ownerUid == request.auth.uid)
+                && incoming().reserved == false
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'reserved',
+                  'reservedByUid',
+                  'reservedByName',
+                  'reservedAt',
+                  'passCode',
+                  'updatedAt'
+                ])
+              )
+              // Action 3: Update cold-chain checklist (reserving NGO)
+              || (
+                existing().reserved == true
+                && existing().reservedByUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['checklist', 'updatedAt'])
+              )
+              // Action 4: Complete verified pickup (reserving NGO)
+              || (
+                existing().reserved == true
+                && existing().reservedByUid == request.auth.uid
+                && incoming().completed == true
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'completed',
+                  'completedAt',
+                  'handoffConfirmation',
+                  'checklist',
+                  'updatedAt'
+                ])
+              )
+              // Action 5: Community report increments count by 1 and may auto-flag at >= 2
+              || (
+                request.auth.uid != existing().ownerUid
+                && incoming().reportCount == existing().reportCount + 1
+                && (
+                  (incoming().reportCount < 2 && incoming().moderationStatus == existing().moderationStatus)
+                  || (incoming().reportCount >= 2 && incoming().moderationStatus == 'flagged')
+                )
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'reportCount',
+                  'moderationStatus',
+                  'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(listingId) && (isOwner(existing().ownerUid) || isAdmin());
+
+      // ---------- Private Handoff Secrets (Phone & 4-digit PIN) ----------
+      match /private/{docId} {
+        allow get: if isValidId(listingId)
+          && isValidId(docId)
+          && isVerifiedUser()
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid == request.auth.uid
+            || get(/databases/$(database)/documents/listings/$(listingId)).data.reservedByUid == request.auth.uid
+          );
+        allow list: if false;
+        allow create: if isValidId(listingId)
+          && docId == 'handoff'
+          && isVerifiedUser()
+          && isValidHandoffSecret(incoming())
+          && incoming().listingId == listingId
+          && incoming().ownerUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/listings/$(listingId))
+          && getAfter(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid == request.auth.uid;
+        allow update: if isValidId(listingId)
+          && docId == 'handoff'
+          && isVerifiedUser()
+          && isValidHandoffSecret(incoming())
+          && incoming().listingId == existing().listingId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid == request.auth.uid
+            || get(/databases/$(database)/documents/listings/$(listingId)).data.reservedByUid == request.auth.uid
+            || getAfter(/databases/$(database)/documents/listings/$(listingId)).data.reservedByUid == request.auth.uid
+          )
+          && incoming().diff(existing()).affectedKeys().hasOnly(['handoffPin', 'updatedAt']);
+        allow delete: if isValidId(listingId) && (
+          isAdmin()
+          || get(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid == request.auth.uid
+        );
+      }
+
+      // ---------- Community Reports Subcollection ----------
+      match /reports/{reportId} {
+        allow get: if isValidId(listingId)
+          && isValidId(reportId)
+          && isVerifiedUser()
+          && (
+            isAdmin()
+            || existing().reporterUid == request.auth.uid
+            || get(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid == request.auth.uid
+          );
+        allow list: if isValidId(listingId)
+          && isVerifiedUser()
+          && (
+            isAdmin()
+            || resource.data.reporterUid == request.auth.uid
+            || get(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid == request.auth.uid
+          );
+        allow create: if isValidId(listingId)
+          && isValidId(reportId)
+          && isVerifiedUser()
+          && isValidListingReport(incoming())
+          && incoming().listingId == listingId
+          && incoming().reporterUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/listings/$(listingId))
+          && get(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid != request.auth.uid
+          && getAfter(/databases/$(database)/documents/listings/$(listingId)).data.reportCount
+             == get(/databases/$(database)/documents/listings/$(listingId)).data.reportCount + 1;
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // ---------- Write-Once Live Captured Photos ----------
+    match /listingPhotos/{listingId} {
+      allow get: if isValidId(listingId) && (
+        get(/databases/$(database)/documents/listings/$(listingId)).data.moderationStatus == 'approved'
+        || isAdmin()
+        || (isVerifiedUser() && (
+          get(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid == request.auth.uid
+          || get(/databases/$(database)/documents/listings/$(listingId)).data.reservedByUid == request.auth.uid
+        ))
+      );
+      allow list: if false;
+      allow create: if isValidId(listingId)
+        && isVerifiedUser()
+        && isValidListingPhoto(incoming())
+        && incoming().listingId == listingId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/listings/$(listingId))
+        && getAfter(/databases/$(database)/documents/listings/$(listingId)).data.ownerUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(listingId) && (isOwner(existing().ownerUid) || isAdmin());
+    }
+  }
+}

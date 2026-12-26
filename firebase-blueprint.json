@@ -1,0 +1,420 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated donor or NGO account profile containing contact details.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["donor", "ngo"]
+        },
+        "organization": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "contactName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "businessType": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "registrationId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "hasColdChain": {
+          "type": "boolean"
+        },
+        "dailyMealsServed": {
+          "type": "number"
+        },
+        "neighborhood": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "organization", "contactName", "email", "createdAt", "updatedAt"]
+    },
+    "DonorTrust": {
+      "title": "DonorTrust",
+      "description": "Public non-PII trust and verification scorecard for a food donor.",
+      "type": "object",
+      "properties": {
+        "donorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "completedPickups": {
+          "type": "number"
+        },
+        "ratingSum": {
+          "type": "number"
+        },
+        "ratingCount": {
+          "type": "number"
+        },
+        "reportCount": {
+          "type": "number"
+        },
+        "suspended": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "donorUid",
+        "donorName",
+        "verified",
+        "completedPickups",
+        "ratingSum",
+        "ratingCount",
+        "reportCount",
+        "suspended",
+        "updatedAt"
+      ]
+    },
+    "SurplusListing": {
+      "title": "SurplusListing",
+      "description": "Compact surplus food listing metadata without inline photo blobs or private phone/PIN fields.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "donorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "donorKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "distanceKm": {
+          "type": "number"
+        },
+        "weightKg": {
+          "type": "number"
+        },
+        "portions": {
+          "type": "number"
+        },
+        "crates": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bakery", "produce", "prepared"]
+        },
+        "storageKind": {
+          "type": "string",
+          "enum": ["ambient", "chilled", "urgent"]
+        },
+        "storageLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pickupWindow": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "expiresAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "preparedLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "bestBeforeLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "imageAlt": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "hasPhotoDoc": {
+          "type": "boolean"
+        },
+        "photoCapturedLive": {
+          "type": "boolean"
+        },
+        "photoCapturedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "photoHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "photoDHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "moderationStatus": {
+          "type": "string",
+          "enum": ["approved", "pending", "flagged", "rejected"]
+        },
+        "reportCount": {
+          "type": "number"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240
+        },
+        "loadingBayNotes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "allergens": {
+          "type": "array"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "reserved": {
+          "type": "boolean"
+        },
+        "reservedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reservedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reservedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "completedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "passCode": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "title",
+        "donorName",
+        "donorKey",
+        "weightKg",
+        "portions",
+        "crates",
+        "category",
+        "storageKind",
+        "pickupWindow",
+        "expiresAt",
+        "photoCapturedLive",
+        "photoCapturedAt",
+        "moderationStatus",
+        "reportCount",
+        "address",
+        "allergens",
+        "reserved",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ListingHandoffSecret": {
+      "title": "ListingHandoffSecret",
+      "description": "Private handoff contact details and 4-digit PIN visible only to listing owner, reserving NGO, or admin.",
+      "type": "object",
+      "properties": {
+        "listingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contactName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "handoffPin": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[0-9]{4,8}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["listingId", "ownerUid", "contactName", "contactPhone", "handoffPin", "updatedAt"]
+    },
+    "ListingPhoto": {
+      "title": "ListingPhoto",
+      "description": "Write-once compressed live-capture food photo stored separately from listing metadata.",
+      "type": "object",
+      "properties": {
+        "listingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 350000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["listingId", "ownerUid", "dataUrl", "createdAt"]
+    },
+    "ListingReport": {
+      "title": "ListingReport",
+      "description": "Community fake or no-show report filed against a surplus listing.",
+      "type": "object",
+      "properties": {
+        "listingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["listingId", "reporterUid", "reportedBy", "reason", "note", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private donor and NGO account profiles with PII isolated to owner and admin."
+    },
+    "/donorTrust/{donorUid}": {
+      "schema": { "$ref": "#/entities/DonorTrust" },
+      "description": "Public donor trust scorecards (verification, completed pickups, rating sum/count, reports, suspension)."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/SurplusListing" },
+      "description": "Compact surplus food listings synced in real time across devices."
+    },
+    "/listings/{listingId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/ListingHandoffSecret" },
+      "description": "Private handoff contact phone and 4-digit pickup PIN gated by listing ownership or reservation."
+    },
+    "/listings/{listingId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ListingReport" },
+      "description": "Subcollection of community reports filed against a listing."
+    },
+    "/listingPhotos/{listingId}": {
+      "schema": { "$ref": "#/entities/ListingPhoto" },
+      "description": "Write-once compressed live camera watermarked photos separated from list metadata."
+    }
+  }
+}

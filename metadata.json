@@ -1,0 +1,6 @@
+{
+  "name": "Zero Waste Food Network",
+  "description": "Connect local food donors with verified NGOs to rescue surplus food, reserve same-day pickups, and track community impact.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
