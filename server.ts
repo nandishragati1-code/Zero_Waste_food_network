@@ -112,6 +112,10 @@ async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self)');
+    next();
+  });
   app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/verify-food-photo/status', (_req: Request, res: Response) => {

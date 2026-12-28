@@ -16,6 +16,8 @@ import {
   UtensilsCrossed,
   Minus,
   Plus,
+  FlipHorizontal2,
+  SwitchCamera,
 } from 'lucide-react';
 import {
   AiPhotoCheck,
@@ -128,6 +130,9 @@ export function PostSurplusModal({
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
+  const [isMirrored, setIsMirrored] = useState(false);
+  const [hasMultipleCameras, setHasMultipleCameras] = useState(false);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [photoCapturedAt, setPhotoCapturedAt] = useState('');
   const [photoHash, setPhotoHash] = useState('');
@@ -149,9 +154,13 @@ export function PostSurplusModal({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement>(null);
+  const rawFrameCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const formScrollRef = useRef<HTMLFormElement>(null);
 
   const stopCameraStream = () => {
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -246,7 +255,7 @@ export function PostSurplusModal({
     }
   };
 
-  const handleStartCamera = async () => {
+  const handleStartCamera = async (requestedFacing: 'environment' | 'user' = cameraFacing) => {
     setCameraError(null);
     setError(null);
     setDuplicateError(null);
@@ -263,53 +272,113 @@ export function PostSurplusModal({
       return;
     }
 
+    const hadActiveStream = Boolean(streamRef.current);
     stopCameraStream();
     setCameraStarting(true);
+
     try {
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
+      // Allow hardware/browser to fully release the previous track before reopening
+      if (hadActiveStream) {
+        await new Promise((resolve) => window.setTimeout(resolve, 180));
+      }
+
+      const attempts: MediaStreamConstraints[] = [
+        {
           video: {
-            facingMode: { ideal: 'environment' },
+            facingMode: { ideal: requestedFacing },
             width: { ideal: 1280 },
             height: { ideal: 960 },
           },
           audio: false,
-        });
-      } catch (firstErr: unknown) {
-        const name = firstErr instanceof Error ? firstErr.name : '';
-        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
-          throw firstErr;
-        }
-        // Fallback for laptops/webcams that reject facingMode or resolution constraints
-        stream = await navigator.mediaDevices.getUserMedia({
+        },
+        {
+          video: { facingMode: { ideal: requestedFacing } },
+          audio: false,
+        },
+        {
           video: true,
           audio: false,
-        });
+        },
+      ];
+
+      let stream: MediaStream | null = null;
+      let lastErr: unknown = null;
+
+      for (const constraints of attempts) {
+        try {
+          const candidate = await navigator.mediaDevices.getUserMedia(constraints);
+          if (candidate.getVideoTracks().length > 0) {
+            stream = candidate;
+            break;
+          }
+          candidate.getTracks().forEach((t) => t.stop());
+        } catch (attemptErr: unknown) {
+          lastErr = attemptErr;
+          const name = attemptErr instanceof Error ? attemptErr.name : '';
+          if (
+            name === 'NotAllowedError' ||
+            name === 'PermissionDeniedError' ||
+            name === 'SecurityError'
+          ) {
+            throw attemptErr;
+          }
+        }
       }
+
+      if (!stream) {
+        throw lastErr ?? new Error('No video track available.');
+      }
+
+      let detectedFacing: string | undefined;
+      try {
+        detectedFacing = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+      } catch {
+        detectedFacing = undefined;
+      }
+
+      const effectiveFacing: 'environment' | 'user' =
+        detectedFacing === 'user'
+          ? 'user'
+          : detectedFacing === 'environment'
+            ? 'environment'
+            : requestedFacing;
+      setCameraFacing(effectiveFacing);
+      setIsMirrored(effectiveFacing === 'user');
+
+      if (navigator.mediaDevices?.enumerateDevices) {
+        void navigator.mediaDevices
+          .enumerateDevices()
+          .then((devices) => {
+            const videoCount = devices.filter((d) => d.kind === 'videoinput').length;
+            setHasMultipleCameras(videoCount > 1);
+          })
+          .catch(() => {});
+      }
+
       streamRef.current = stream;
       setCameraActive(true);
     } catch (err: unknown) {
       const name = err instanceof Error ? err.name : '';
+      const suffix = name ? ` (${name})` : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         setCameraError(
-          'Camera permission is blocked. Allow camera access in your browser site settings (lock icon in the address bar) and try again, or use the device camera button below.'
+          `Camera permission is blocked${suffix}. Allow camera access in your browser site settings (lock icon in the address bar) and try again, or tap Use Device Camera.`
         );
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
         setCameraError(
-          'No camera was detected on this device. Connect a webcam or use the device camera button below.'
+          `No camera was detected on this device${suffix}. Connect a webcam or tap Use Device Camera.`
         );
       } else if (name === 'NotReadableError' || name === 'TrackStartError') {
         setCameraError(
-          'Your camera is currently being used by another app or tab. Close it and try again.'
+          `Your camera is currently busy or unavailable${suffix}. Close other apps using the camera and retry, or tap Use Device Camera.`
         );
       } else if (name === 'SecurityError') {
         setCameraError(
-          'Camera access is blocked in this view. Try opening the app in a new tab or use the device camera button below.'
+          `Camera access is blocked in this embedded view${suffix}. Open the app in a new tab or tap Use Device Camera.`
         );
       } else {
         setCameraError(
-          'Could not open the live camera stream. Try again or use the device camera button below.'
+          `Could not open the live camera stream${suffix}. Retry or tap Use Device Camera.`
         );
       }
     } finally {
@@ -317,9 +386,10 @@ export function PostSurplusModal({
     }
   };
 
-  const processCapturedCanvas = async (frameCanvas: HTMLCanvasElement) => {
+  const processCapturedCanvas = async (frameCanvas: HTMLCanvasElement, skipAi = false) => {
     setDuplicateError(null);
     setError(null);
+    rawFrameCanvasRef.current = frameCanvas;
 
     const result = await buildWatermarkedPhoto(frameCanvas, gpsCoords);
     stopCameraStream();
@@ -338,8 +408,25 @@ export function PostSurplusModal({
       return;
     }
 
-    // Run real server-side Gemini photo sanity check
-    void runAiPhotoVerification(result.dataUrl, category, title);
+    if (!skipAi) {
+      // Run real server-side Gemini photo sanity check
+      void runAiPhotoVerification(result.dataUrl, category, title);
+    }
+  };
+
+  const handleFlipCapturedPhoto = async () => {
+    const raw = rawFrameCanvasRef.current;
+    if (!raw) return;
+    const flippedCanvas = document.createElement('canvas');
+    flippedCanvas.width = raw.width;
+    flippedCanvas.height = raw.height;
+    const ctx = flippedCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.translate(flippedCanvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(raw, 0, 0, flippedCanvas.width, flippedCanvas.height);
+    setIsMirrored((prev) => !prev);
+    await processCapturedCanvas(flippedCanvas, true);
   };
 
   const handleNativeCameraCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -424,12 +511,22 @@ export function PostSurplusModal({
     frameCanvas.height = video.videoHeight;
     const ctx = frameCanvas.getContext('2d');
     if (!ctx) return;
+    if (isMirrored) {
+      ctx.translate(frameCanvas.width, 0);
+      ctx.scale(-1, 1);
+    }
     ctx.drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
 
     await processCapturedCanvas(frameCanvas);
   };
 
+  const handleSwitchCamera = () => {
+    const nextFacing = cameraFacing === 'environment' ? 'user' : 'environment';
+    void handleStartCamera(nextFacing);
+  };
+
   const handleRetakePhoto = () => {
+    rawFrameCanvasRef.current = null;
     setPhotoDataUrl(null);
     setPhotoCapturedAt('');
     setPhotoHash('');
@@ -437,7 +534,7 @@ export function PostSurplusModal({
     setDuplicateError(null);
     setAiCheck(null);
     setAiError(null);
-    void handleStartCamera();
+    void handleStartCamera(cameraFacing);
   };
 
   const handleCategoryChange = (next: SurplusCategory) => {
@@ -741,18 +838,30 @@ export function PostSurplusModal({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between gap-3 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="font-body text-body-sm text-light-on-surface-variant">
                       Live watermark stamped
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleRetakePhoto}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Retake live photo</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {rawFrameCanvasRef.current && (
+                        <button
+                          type="button"
+                          onClick={() => void handleFlipCapturedPhoto()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low cursor-pointer"
+                        >
+                          <FlipHorizontal2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Flip</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleRetakePhoto}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Retake live photo</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -766,12 +875,38 @@ export function PostSurplusModal({
                   onLoadedMetadata={(e) => {
                     void e.currentTarget.play().catch(() => {});
                   }}
-                  className="w-full h-60 object-cover"
+                  onCanPlay={(e) => {
+                    void e.currentTarget.play().catch(() => {});
+                  }}
+                  className={`w-full h-60 object-cover transition-transform duration-150 ${isMirrored ? '-scale-x-100' : ''}`}
                 />
-                <div className="px-4 py-3 bg-[#1B221C] flex items-center justify-between gap-3">
-                  <span className="font-body text-body-sm text-[#EEF2EB]">
-                    Frame the food clearly and tap Capture
-                  </span>
+                <div className="px-4 py-3 bg-[#1B221C] flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsMirrored((prev) => !prev)}
+                      title="Flip left and right sides"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-label text-label-sm transition-colors cursor-pointer ${
+                        isMirrored
+                          ? 'bg-white/20 text-[#EEF2EB]'
+                          : 'text-[#EEF2EB] hover:bg-white/10'
+                      }`}
+                    >
+                      <FlipHorizontal2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Flip</span>
+                    </button>
+                    {hasMultipleCameras && (
+                      <button
+                        type="button"
+                        onClick={handleSwitchCamera}
+                        title="Switch front or back camera"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-[#EEF2EB] font-label text-label-sm hover:bg-white/10 transition-colors cursor-pointer"
+                      >
+                        <SwitchCamera className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Switch</span>
+                      </button>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
@@ -832,16 +967,14 @@ export function PostSurplusModal({
                     )}
                     <span>{cameraStarting ? 'Opening camera…' : 'Open Live Camera'}</span>
                   </button>
-                  {cameraError && (
-                    <button
-                      type="button"
-                      onClick={() => nativeCameraInputRef.current?.click()}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low transition-colors cursor-pointer"
-                    >
-                      <Camera className="w-4 h-4 text-light-primary" aria-hidden="true" />
-                      <span>Use Device Camera</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => nativeCameraInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low transition-colors cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4 text-light-primary" aria-hidden="true" />
+                    <span>Use Device Camera</span>
+                  </button>
                 </div>
               </div>
             )}
